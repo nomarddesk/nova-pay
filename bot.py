@@ -39,8 +39,6 @@ async def handle_join_request(client: Client, request: ChatJoinRequest):
         )
 
         # Create the inline button with the deep link
-        # The format is: https://t.me/YourBotUsername?start=reg_<user_id>
-        # We pass the user ID as a payload so the bot knows who registered
         bot_username = (await client.get_me()).username
         deep_link = f"https://t.me/{bot_username}?start=reg_{user.id}"
         
@@ -62,7 +60,26 @@ async def handle_start(client: Client, message):
         try:
             # Approve the join request using the user ID from the payload
             await client.approve_chat_join_request(chat_id=CHANNEL_ID, user_id=user_id)
-            await message.reply_text("✅ Your registration is complete! You have been approved to join the channel.")
+            
+            # --- NEW SUPPORT BUTTON CODE ---
+            support_text = (
+                "✅ **Registration Successful!**\n\n"
+                "You have been approved to join the channel.\n\n"
+                "This is our customer support executive. Contact them for further help."
+            )
+            
+            # Button linking to the customer support ID
+            support_keyboard = InlineKeyboardMarkup(
+                [[InlineKeyboardButton("💬 Contact Customer Care", url="https://t.me/novapacsr")]]
+            )
+            
+            await message.reply_text(
+                text=support_text, 
+                reply_markup=support_keyboard,
+                disable_web_page_preview=True # Keeps the message clean
+            )
+            # -------------------------------
+            
             logger.info(f"Approved join request for user {user_id}")
         except Exception as e:
             await message.reply_text("❌ Sorry, there was an error approving your request. Please try again later.")
