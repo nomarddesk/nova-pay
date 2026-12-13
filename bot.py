@@ -3,89 +3,76 @@ import logging
 from pyrogram import Client, filters
 from pyrogram.types import ChatJoinRequest, InlineKeyboardMarkup, InlineKeyboardButton
 
-# Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Get credentials from Environment Variables (for Railway)
 API_ID = int(os.getenv("API_ID"))
 API_HASH = os.getenv("API_HASH")
 BOT_TOKEN = os.getenv("BOT_TOKEN")
+CHANNEL_ID = os.getenv("CHANNEL_ID")
+REGISTER_URL = os.getenv("REGISTER_URL")
+ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID") # Add this to Railway!
 
-# Your channel ID and the registration URL
-CHANNEL_ID = os.getenv("CHANNEL_ID")  # e.g., -1001234567890
-REGISTER_URL = os.getenv("REGISTER_URL") # e.g., https://your-site.com/register
+app = Client("NovaPayBot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 
-app = Client(
-    "NovaPayBot",
-    api_id=API_ID,
-    api_hash=API_HASH,
-    bot_token=BOT_TOKEN
-)
-
-# 1. Handler for new join requests
+# 1. Approve immediately and send registration link
 @app.on_chat_join_request()
 async def handle_join_request(client: Client, request: ChatJoinRequest):
     user = request.from_user
     logger.info(f"Join request from {user.id} (@{user.username})")
 
+    # A. Approve the user immediately
     try:
-        # The welcome message with the inline registration button
+        await client.approve_chat_join_request(chat_id=CHANNEL_ID, user_id=user.id)
+        logger.info(f"Approved {user.id}")
+    except Exception as e:
+        logger.error(f"Failed to approve {user.id}: {e}")
+
+    # B. Send message with link and ask for ID
+    try:
         text = (
             f"Welcome to Nova Pay, {user.first_name}!\n\n"
-            "We offer fast transaction services with a USDT exchange rate of 112. "
-            "Up to 4% (based on Indian Rupee) is possible.\n\n"
-            "To complete your registration and get approved, please click the button below:"
+            "✅ You have been approved to join the channel.\n\n"
+            "Please click the button below to register on our platform. "
+            "**After successful registration, please reply to this message with your registered ID.**"
         )
-
-        # Create the inline button with the deep link
-        bot_username = (await client.get_me()).username
-        deep_link = f"https://t.me/{bot_username}?start=reg_{user.id}"
         
+        # Button for the registration link
         keyboard = InlineKeyboardMarkup(
-            [[InlineKeyboardButton("✅ Register Now", url=deep_link)]]
+            [[InlineKeyboardButton("📝 Register Now", url=REGISTER_URL)]]
         )
-
+        
         await client.send_message(chat_id=user.id, text=text, reply_markup=keyboard)
     except Exception as e:
-        logger.error(f"Could not send message to {user.id}: {e}")
+        # If this fails, the user hasn't started the bot. 
+        logger.error(f"Could not DM user {user.id}: {e}")
 
-# 2. Handler for the /start command (triggered when the button is clicked)
-@app.on_message(filters.command("start") & filters.private)
-async def handle_start(client: Client, message):
-    # Check if the start command contains a payload (our user ID)
-    if len(message.command) > 1 and message.command[1].startswith("reg_"):
-        user_id = int(message.command[1].replace("reg_", ""))
-        
+# 2. Handler to catch the submitted ID
+@app.on_message(filters.private & filters.text & ~filters.command(["start", "help"]))
+async def handle_id_submission(client: Client, message):
+    user = message.from_user
+    submitted_id = message.text
+
+    # Forward the ID to your admin account
+    if ADMIN_CHAT_ID:
         try:
-            # Approve the join request using the user ID from the payload
-            await client.approve_chat_join_request(chat_id=CHANNEL_ID, user_id=user_id)
-            
-            # --- NEW SUPPORT BUTTON CODE ---
-            support_text = (
-                "✅ **Registration Successful!**\n\n"
-                "You have been approved to join the channel.\n\n"
-                "This is our customer support executive. Contact them for further help."
+            await client.send_message(
+                chat_id=ADMIN_CHAT_ID, 
+                text=f"📥 **New ID Submission**\n\nUser: {user.first_name} (@{user.username})\nUser ID: `{user.id}`\nSubmitted ID: `{submitted_id}`"
             )
-            
-            # Button linking to the customer support ID
-            support_keyboard = InlineKeyboardMarkup(
-                [[InlineKeyboardButton("💬 Contact Customer Care", url="https://t.me/novapacsr")]]
-            )
-            
-            await message.reply_text(
-                text=support_text, 
-                reply_markup=support_keyboard,
-                disable_web_page_preview=True # Keeps the message clean
-            )
-            # -------------------------------
-            
-            logger.info(f"Approved join request for user {user_id}")
         except Exception as e:
-            await message.reply_text("❌ Sorry, there was an error approving your request. Please try again later.")
-            logger.error(f"Failed to approve {user_id}: {e}")
-    else:
-        await message.reply_text("Hi! Please use the register button sent to you when you requested to join the channel.")
+            logger.error(f"Failed to forward ID to admin: {e}")
+
+    # Reply to the user with confirmation and the Customer Support button
+    support_keyboard = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("💬 Contact Customer Care", url="https://t.me/novapacsr")]]
+    )
+    
+    await message.reply_text(
+        "✅ **Thank you!** Your ID has been received successfully.\n\n"
+        "This is our customer support executive. Contact them for further help.",
+        reply_markup=support_keyboard
+    )
 
 if __name__ == "__main__":
     app.run()
